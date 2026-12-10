@@ -1,6 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -164,6 +164,27 @@ class CommentCreateView(LoginRequiredMixin, CreateView):
     model = Comment
     form_class = CommentForm
     template_name = 'blog/comment.html'
+
+    def dispatch(self, request, *args, **kwargs):
+        # сначала проверяем вход, чтобы анонима перекинуло на логин,
+        # а не упало с ошибкой при сравнении author=request.user
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
+
+        # ищем пост только среди доступных этому юзеру
+        # либо он сам автор, либо пост и его категория опубликованы, а дата уже наступила
+        self.post_obj = get_object_or_404(
+            Post.objects.filter(
+                Q(author=request.user)
+                | Q(
+                    is_published=True,
+                    category__is_published=True,
+                    pub_date__lte=timezone.now(),
+                )
+            ),
+            pk=self.kwargs['post_id'],
+        )
+        return super().dispatch(request, *args, **kwargs)
 
     def form_valid(self, form):
         form.instance.author = self.request.user
